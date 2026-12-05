@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blender Worker · 模型版本工作台</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/model-viewer-4.0.0.min.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+            <path d="M12 2.8 20.4 7.4v9.2L12 21.2 3.6 16.6V7.4z"/>
+            <path d="M12 12.1 20.4 7.4M12 12.1 3.6 7.4M12 12.1v9.1"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>模型版本工作台</h1>
+          <p>Pi 提需求 · Blender 生成 · 每一版都可回看、对比、回退</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="share" class="ghost" title="复制当前项目的分享链接">复制链接</button>
+        <div id="connection" class="connection" data-state="connecting">
+          <i class="dot" aria-hidden="true"></i><span>连接中…</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="panel projects-panel">
+        <div class="panel-head">
+          <h2>模型项目</h2>
+          <button id="refresh" class="icon" title="刷新" aria-label="刷新">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>
+            </svg>
+          </button>
+        </div>
+        <div class="panel-body">
+          <div id="projects" class="project-list"></div>
+          <div id="projects-empty" class="empty-note" hidden>还没有项目。在 Pi 里用 <code>create-project</code> 建一个。</div>
+          <p class="hint">这里只负责预览与版本管理，不执行建模任务。</p>
+        </div>
+      </aside>
+
+      <section class="panel stage-panel">
+        <div class="panel-head stage-head">
+          <div class="stage-title">
+            <h2 id="viewer-title" tabindex="-1">模型预览</h2>
+            <span id="stage-sub" class="sub"></span>
+          </div>
+          <div class="stage-tools">
+            <div class="segmented" id="stage-mode" role="group" aria-label="视图模式">
+              <button data-mode="model" class="active" aria-pressed="true">3D 模型</button>
+              <button data-mode="render" aria-pressed="false">渲染图</button>
+            </div>
+            <div class="segmented" id="layout-mode" role="group" aria-label="对比布局" hidden>
+              <button data-layout="side" class="active" aria-pressed="true">并排</button>
+              <button data-layout="swipe" aria-pressed="false">叠加</button>
+            </div>
+            <button id="follow" class="ghost" hidden>跟随最新版</button>
+            <button id="restore" class="accent" hidden>恢复为新版本</button>
+            <button id="close-compare" class="ghost" hidden>退出对比</button>
+          </div>
+        </div>
+
+        <div class="stage-wrap">
+          <div id="viewer-empty" class="stage-empty">
+            <div class="stage-empty-inner">
+              <span class="stage-empty-icon" aria-hidden="true">◈</span>
+              <p>从 Pi 提交首个 GLB 后，模型会显示在这里。</p>
+            </div>
+          </div>
+
+          <div id="stages" class="stages" hidden>
+            <figure class="stage" id="stage-a">
+              <model-viewer id="viewer" camera-controls touch-action="pan-y" loading="eager"
+                camera-orbit="32deg 74deg auto" environment-image="neutral" shadow-intensity="1.15"
+                exposure="1.05" interpolation-decay="140" alt="模型预览"></model-viewer>
+              <figcaption id="caption-a" class="stage-caption"></figcaption>
+            </figure>
+            <figure class="stage" id="stage-b" hidden>
+              <model-viewer id="viewer-b" camera-controls touch-action="pan-y" loading="eager"
+                camera-orbit="32deg 74deg auto" environment-image="neutral" shadow-intensity="1.15"
+                exposure="1.05" interpolation-decay="140" alt="对比模型预览"></model-viewer>
+              <figcaption id="caption-b" class="stage-caption"></figcaption>
+            </figure>
+            <div class="swipe-handle" id="swipe-handle" hidden role="separator" aria-label="拖动对比分割线" tabindex="0">
+              <span class="swipe-grip" aria-hidden="true">⇄</span>
+            </div>
+          </div>
+
+          <div id="render-view" class="render-view" hidden></div>
+
+          <div class="stage-overlay" id="stage-overlay" hidden>
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="overlay-text">加载模型…</span>
+          </div>
+
+          <div class="view-presets" id="view-presets" hidden role="group" aria-label="视角预设">
+            <button data-view="front" title="正面（对应 front.png）">正面</button>
+            <button data-view="three-quarter" class="active" title="斜侧（对应 three-quarter.png）">斜侧</button>
+            <button data-view="side" title="侧面（对应 side.png）">侧面</button>
+            <button data-view="back" title="背面（对应 back.png）">背面</button>
+            <button data-view="top" title="俯视">俯视</button>
+            <button data-view="reset" class="preset-icon" title="重置构图">重置</button>
+          </div>
+
+          <div class="lightbox" id="lightbox" hidden>
+            <img id="lightbox-img" alt="渲染图大图">
+            <button class="lightbox-close" id="lightbox-close" aria-label="关闭">✕</button>
+          </div>
+        </div>
+
+        <footer class="stage-foot">
+          <div id="model-stats" class="stats"></div>
+          <div id="viewer-meta" class="meta">拖动旋转 · 滚轮缩放 · 右键平移</div>
+          <div id="downloads" class="downloads"></div>
+        </footer>
+      </section>
+
+      <aside class="col-right">
+        <section class="panel info-panel">
+          <div class="panel-head">
+            <h2 id="project-title">选择一个项目</h2>
+            <button id="delete-project" class="icon danger" title="删除整个项目" aria-label="删除项目" hidden>✕</button>
+          </div>
+          <div class="panel-body">
+            <p id="project-description" class="muted">第一版由 Pi Agent 负责理解需求和生成文件。</p>
+            <p id="revision-detail" class="hint"></p>
+          </div>
+        </section>
+
+        <section class="panel history-panel">
+          <div class="panel-head">
+            <h2>版本历史</h2>
+            <span id="revision-count" class="sub"></span>
+          </div>
+          <div class="panel-body">
+            <div id="revisions" class="revision-list"></div>
+            <div id="revisions-empty" class="empty-note">暂无版本。在 Pi 里 <code>begin</code> 一个版本。</div>
+          </div>
+        </section>
+
+        <section class="panel compare-panel">
+          <div class="panel-head"><h2>版本对比</h2></div>
+          <div class="panel-body">
+            <div class="compare-fields">
+              <label>左侧<select id="compare-a"></select></label>
+              <label>右侧<select id="compare-b"></select></label>
+            </div>
+            <button id="compare-open" class="primary full" disabled>并排对比</button>
+            <p class="hint">两个视图共享相机；叠加模式可拖动分割线逐像素比较。</p>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

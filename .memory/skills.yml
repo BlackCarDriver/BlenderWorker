@@ -1,0 +1,7 @@
+# Local skill sources; .agents/skills/ links are not checked in.
+repo_root: "/Users/driver/Workplace/git/driverSkill"
+groups: []
+skills:
+  - name: "blender-model-workflow"
+    source: "./userSkills/blender-model-workflow"
+    reason: "从 Pi 生成、检查并提交可回退的 GLB 模型版本"

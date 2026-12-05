@@ -1,0 +1,7 @@
+/data/
+/.local/
+/.agents/skills/
+*.log
+.DS_Store
+.cache/
+__pycache__/
