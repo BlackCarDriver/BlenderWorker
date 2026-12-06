@@ -17,9 +17,11 @@ go run .
 
 ## 在 Pi 中迭代
 
-在项目目录打开 Pi，使用 `/skill:blender-model-workflow`，例如「在罗马士兵最新版的基础上把羽饰改成蓝色，保持其他部件不变」。如当前会话尚未加载项目技能，信任该项目后执行 `/reload`。新工作副本可用 `mkdir -p .agents/skills && ln -s ../../userSkills/blender-model-workflow .agents/skills/blender-model-workflow` 建立本地链接；技能源在 `userSkills/blender-model-workflow/`。
+对话在需求工作区 `../codex/建模` 里进行（技能挂载和记忆都在那边），建模命令仍然回到本仓库根执行。例如在那边说「在罗马士兵最新版的基础上把羽饰改成蓝色」，Agent 会读 `userSkills/blender-model-workflow/SKILL.md` 并按流程跑 `examples/` 下的生成器。
 
-也可直接用 CLI 验证。下面以空数据库为例，提交时用 `begin` 实际返回的 `version`：
+这个仓库只保留技能源 `userSkills/blender-model-workflow/`，不存放技能挂载链接：`.agents/skills/` 由使用方目录自己建，避免两处清单。
+
+也可直接用 CLI 验证。下面以空工作台为例，提交时用 `begin` 实际返回的 `version`：
 
 ```sh
 node tools/pi-submit.mjs health
