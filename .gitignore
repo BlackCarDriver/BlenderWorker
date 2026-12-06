@@ -5,3 +5,6 @@
 .DS_Store
 .cache/
 __pycache__/
+
+# 本地编译产物（go build ./... 会生成）
+/blenderworker

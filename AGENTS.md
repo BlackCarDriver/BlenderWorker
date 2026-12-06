@@ -10,8 +10,13 @@
 - `artifacts.go`：Pi 提交产物的校验与原子发布。
 - `web/`：网页端版本列表、预览和对比。
 - `tools/pi-submit.mjs`：Pi 提交与删除版本的唯一 CLI 入口。
-- `userSkills/blender-model-workflow/SKILL.md`：Pi 建模工作流。
+- `tools/validate_glb.py`：提交前的确定性校验（容器/贴图/包围盒/接地）。
+- `tools/contact_sheet.py`：四视图拼版，视觉评审用。
+- `tools/clean_work.py`：列出/清理 `data/work/` 草稿。
 - `data/<artifact-key>/`：服务端保存的模型产物；不要提交 Git。
+- `data/work/<slug>/`：生成器与草稿产物，一次需求一个目录，可整目录删除；不要提交 Git。
+
+Pi 建模工作流（技能、记忆、规则）不在这里，在需求工作区 `../codex/建模/`；本仓库只管工具和存储。
 
 ## 本地运行
 
