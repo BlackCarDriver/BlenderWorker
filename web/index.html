@@ -23,23 +23,30 @@
         </div>
       </div>
       <div class="topbar-actions">
-        <button id="share" class="ghost" title="复制当前项目的分享链接">复制链接</button>
         <div id="connection" class="connection" data-state="connecting">
           <i class="dot" aria-hidden="true"></i><span>连接中…</span>
         </div>
       </div>
     </header>
 
-    <main class="layout">
-      <aside class="panel projects-panel">
+    <main class="layout" id="layout">
+      <aside class="panel projects-panel" id="projects-panel">
         <div class="panel-head">
           <h2>模型项目</h2>
-          <button id="refresh" class="icon" title="刷新" aria-label="刷新">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-              <path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>
-            </svg>
-          </button>
+          <div class="head-tools">
+            <button id="refresh" class="icon" title="刷新" aria-label="刷新">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>
+              </svg>
+            </button>
+            <button id="collapse-projects" class="icon toggle" title="收起项目栏" aria-label="收起项目栏" aria-expanded="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 6l-6 6 6 6"/>
+              </svg>
+            </button>
+          </div>
         </div>
+        <span class="rail-label rail-label-left" aria-hidden="true">模型项目</span>
         <div class="panel-body">
           <div id="projects" class="project-list"></div>
           <div id="projects-empty" class="empty-note" hidden>还没有项目。在 Pi 里用 <code>create-project</code> 建一个。</div>
@@ -123,15 +130,39 @@
         </footer>
       </section>
 
-      <aside class="col-right">
+      <aside class="col-right" id="col-right">
+        <div class="rail-track">
+          <button id="expand-side" class="icon" title="展开侧栏" aria-label="展开侧栏">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 6l-6 6 6 6"/>
+            </svg>
+          </button>
+          <span class="rail-label">信息 · 历史 · 对比</span>
+        </div>
+
         <section class="panel info-panel">
           <div class="panel-head">
             <h2 id="project-title">选择一个项目</h2>
-            <button id="delete-project" class="icon danger" title="删除整个项目" aria-label="删除项目" hidden>✕</button>
+            <div class="head-tools">
+              <button id="delete-project" class="icon danger" title="删除整个项目" aria-label="删除项目" hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/>
+                </svg>
+              </button>
+              <button id="collapse-side" class="icon toggle" title="收起侧栏" aria-label="收起侧栏" aria-expanded="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 6l6 6-6 6"/>
+                </svg>
+              </button>
+            </div>
           </div>
-          <div class="panel-body">
-            <p id="project-description" class="muted">第一版由 Pi Agent 负责理解需求和生成文件。</p>
-            <p id="revision-detail" class="hint"></p>
+          <div class="panel-body info-body">
+            <p id="project-description" class="info-desc">第一版由 Pi Agent 负责理解需求和生成文件。</p>
+            <p id="revision-detail" class="info-note"></p>
+            <div class="info-chips">
+              <span id="fact-size" class="chip">—</span>
+              <span id="fact-path" class="chip chip-path" title="点击复制路径">—</span>
+            </div>
           </div>
         </section>
 
@@ -146,9 +177,18 @@
           </div>
         </section>
 
-        <section class="panel compare-panel">
-          <div class="panel-head"><h2>版本对比</h2></div>
-          <div class="panel-body">
+        <section class="panel compare-panel" id="compare-panel">
+          <div class="panel-head">
+            <h2>版本对比</h2>
+            <div class="head-tools">
+              <button id="toggle-compare" class="icon toggle" title="展开版本对比" aria-label="展开版本对比" aria-expanded="false" aria-controls="compare-body">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 9l6 6 6-6"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="panel-body" id="compare-body">
             <div class="compare-fields">
               <label>左侧<select id="compare-a"></select></label>
               <label>右侧<select id="compare-b"></select></label>

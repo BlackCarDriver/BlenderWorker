@@ -56,6 +56,8 @@ type Project struct {
 	Name            string    `json:"name"`
 	Description     string    `json:"description"`
 	CurrentRevision int       `json:"currentRevision,omitempty"`
+	RevisionCount   int       `json:"revisionCount,omitempty"`
+	PreviewPath     string    `json:"previewPath,omitempty"`
 	CreatedAt       time.Time `json:"createdAt"`
 	UpdatedAt       time.Time `json:"updatedAt"`
 }
@@ -76,6 +78,7 @@ type Revision struct {
 	ScriptPath    string            `json:"scriptPath,omitempty"`
 	PreviewPaths  map[string]string `json:"previewPaths,omitempty"`
 	FileSize      int64             `json:"fileSize,omitempty"`
+	DiskPath      string            `json:"diskPath,omitempty"`
 	Error         string            `json:"error,omitempty"`
 	CreatedAt     time.Time         `json:"createdAt"`
 	UpdatedAt     time.Time         `json:"updatedAt"`
@@ -136,7 +139,8 @@ var (
 )
 
 type store struct {
-	data string
+	data string     // data dir as configured
+	abs  string     // same dir, absolute: what the UI shows as file paths
 	mu   sync.Mutex // serialises every metadata write
 	lock *os.File   // exclusive whole-store lock, stops a second instance
 }
@@ -153,7 +157,12 @@ func openStore(data string) (*store, error) {
 		_ = lock.Close()
 		return nil, fmt.Errorf("另一个工作台实例正在使用 %s", data)
 	}
-	return &store{data: data, lock: lock}, nil
+	abs, err := filepath.Abs(data)
+	if err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	return &store{data: data, abs: abs, lock: lock}, nil
 }
 
 func (s *store) close() error {
@@ -224,7 +233,10 @@ func (r projectRecord) project() Project {
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
-func (r revisionRecord) revision(slug string) Revision {
+// revisionView converts a stored record into the API shape. Links and disk
+// paths are derived from the artifact key, so a copied version reads correctly
+// without storing anything twice.
+func (s *store) revisionView(slug string, r revisionRecord) Revision {
 	rev := Revision{
 		ID:            fmt.Sprintf("%s@%d", slug, r.Version),
 		ProjectID:     slug,
@@ -264,7 +276,47 @@ func (r revisionRecord) revision(slug string) Revision {
 			}
 		}
 	}
+	// The same GLB can serve several versions (restore copies the artifact
+	// dir), so the on-disk path is always derived from the key, never stored.
+	if keyRE.MatchString(r.ArtifactKey) {
+		for _, name := range r.Files {
+			if name == "model.glb" {
+				rev.DiskPath = filepath.Join(s.abs, r.ArtifactKey, name)
+			}
+		}
+	}
 	return rev
+}
+
+// previewOf picks the image the project rail shows for a version.
+func previewOf(rev Revision) string {
+	for _, angle := range []string{"three_quarter", "front", "side", "back"} {
+		if path := rev.PreviewPaths[angle]; path != "" {
+			return path
+		}
+	}
+	return ""
+}
+
+// decorate fills the list-only fields of a project: newest ready version, how
+// many versions exist, and a thumbnail from the newest version that has one.
+func (s *store) decorate(p Project, revs []Revision) Project {
+	p.RevisionCount = len(revs)
+	for _, rev := range revs { // newest first
+		if rev.UpdatedAt.After(p.UpdatedAt) {
+			p.UpdatedAt = rev.UpdatedAt
+		}
+		if rev.Status != "ready" {
+			continue
+		}
+		if rev.Version > p.CurrentRevision {
+			p.CurrentRevision = rev.Version
+		}
+		if p.PreviewPath == "" {
+			p.PreviewPath = previewOf(rev)
+		}
+	}
+	return p
 }
 
 // ── projects ───────────────────────────────────────────────────────────────
@@ -310,14 +362,7 @@ func (s *store) listProjects() ([]Project, error) {
 		if err != nil {
 			continue // a half-written or foreign directory must not break the list
 		}
-		for _, rev := range revs {
-			if rev.UpdatedAt.After(p.UpdatedAt) {
-				p.UpdatedAt = rev.UpdatedAt
-			}
-			if rev.Status == "ready" && rev.Version > p.CurrentRevision {
-				p.CurrentRevision = rev.Version
-			}
-		}
+		p = s.decorate(p, revs)
 		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -358,18 +403,14 @@ func (s *store) loadProject(slug string) (Project, []Revision, error) {
 	return rec.project(), revs, nil
 }
 
-// current fills CurrentRevision with the newest ready version.
+// current fills the derived fields (newest ready version, thumbnail) for a
+// single project.
 func (s *store) current(p Project) (Project, error) {
 	revs, err := s.listRevisions(p.Slug)
 	if err != nil {
 		return p, err
 	}
-	for _, rev := range revs {
-		if rev.Status == "ready" && rev.Version > p.CurrentRevision {
-			p.CurrentRevision = rev.Version
-		}
-	}
-	return p, nil
+	return s.decorate(p, revs), nil
 }
 
 // ── revisions ──────────────────────────────────────────────────────────────
@@ -391,7 +432,7 @@ func (s *store) listRevisions(slug string) ([]Revision, error) {
 		if err := readJSONFile(filepath.Join(s.revisionsDir(slug), entry.Name()), &rec); err != nil {
 			return nil, fmt.Errorf("读取 %s/%s 失败：%w", slug, entry.Name(), err)
 		}
-		out = append(out, rec.revision(slug))
+		out = append(out, s.revisionView(slug, rec))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Version > out[j].Version })
 	return out, nil
@@ -405,7 +446,7 @@ func (s *store) revision(slug string, version int) (Revision, error) {
 		}
 		return Revision{}, err
 	}
-	return rec.revision(slug), nil
+	return s.revisionView(slug, rec), nil
 }
 
 func (s *store) nextVersion(slug string) int {
@@ -436,7 +477,7 @@ func (s *store) createRevision(slug string, parent int, instruction string) (Rev
 		Version: s.nextVersion(slug), ParentVersion: parent, Status: "pending",
 		Instruction: instruction, CreatedAt: now, UpdatedAt: now,
 	}
-	return rec.revision(slug), writeJSON(s.revisionPath(slug, rec.Version), rec)
+	return s.revisionView(slug, rec), writeJSON(s.revisionPath(slug, rec.Version), rec)
 }
 
 // insertCopy writes an extra record that reuses another version's artifact
@@ -454,7 +495,7 @@ func (s *store) insertCopy(slug string, source Revision, instruction string) (Re
 		ArtifactKey: source.ArtifactKey, Files: source.Files, FileSize: source.FileSize,
 		CreatedAt: now, UpdatedAt: now,
 	}
-	return rec.revision(slug), writeJSON(s.revisionPath(slug, rec.Version), rec)
+	return s.revisionView(slug, rec), writeJSON(s.revisionPath(slug, rec.Version), rec)
 }
 
 // publish ends a pending revision with the uploaded artifacts.
@@ -475,7 +516,7 @@ func (s *store) publish(slug string, version int, in publishInput) (Revision, er
 	rec.FileSize = in.FileSize
 	rec.Error = ""
 	rec.UpdatedAt = time.Now().UTC()
-	return rec.revision(slug), writeJSON(s.revisionPath(slug, version), rec)
+	return s.revisionView(slug, rec), writeJSON(s.revisionPath(slug, version), rec)
 }
 
 func (s *store) fail(slug string, version int, reason string) (Revision, error) {
@@ -491,7 +532,7 @@ func (s *store) fail(slug string, version int, reason string) (Revision, error) 
 	rec.Status = "failed"
 	rec.Error = reason
 	rec.UpdatedAt = time.Now().UTC()
-	return rec.revision(slug), writeJSON(s.revisionPath(slug, version), rec)
+	return s.revisionView(slug, rec), writeJSON(s.revisionPath(slug, version), rec)
 }
 
 func (s *store) readRecord(slug string, version int) (revisionRecord, error) {

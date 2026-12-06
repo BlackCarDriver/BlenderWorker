@@ -116,19 +116,40 @@ function chooseProject(slug) {
 }
 
 /* ── render ─────────────────────────────────────────────────────────────── */
+function projectCard(p) {
+  const button = action('', () => chooseProject(p.slug));
+  button.className = p.slug === state.slug ? 'project active' : 'project';
+  button.setAttribute('aria-pressed', String(p.slug === state.slug));
+  button.title = p.name;
+
+  const thumb = el('span', '', 'project-thumb');
+  if (p.previewPath) {
+    const img = el('img');
+    img.src = p.previewPath;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    thumb.append(img);
+  } else {
+    thumb.textContent = (p.name || p.slug).slice(0, 1).toUpperCase();
+  }
+
+  const text = el('span', '', 'project-text');
+  const meta = p.revisionCount ? `${p.slug} · ${p.revisionCount} 版` : p.slug;
+  text.append(el('strong', p.name), el('small', meta));
+  button.append(thumb, text);
+  return button;
+}
+
 function render() {
   const project = state.projects.find((p) => p.slug === state.slug);
-  $('projects').replaceChildren(...state.projects.map((p) => {
-    const button = action('', () => chooseProject(p.slug));
-    button.className = p.slug === state.slug ? 'project active' : 'project';
-    button.setAttribute('aria-pressed', String(p.slug === state.slug));
-    button.append(el('strong', p.name), el('small', p.slug));
-    return button;
-  }));
+  $('projects').replaceChildren(...state.projects.map(projectCard));
   $('projects-empty').hidden = state.projects.length > 0;
   $('project-title').textContent = project?.name || '选择一个项目';
   $('delete-project').hidden = !project;
-  $('project-description').textContent = project?.description || '在 Pi 中提交模型和修改说明。';
+  const description = project?.description || '在 Pi 中提交模型和修改说明。';
+  $('project-description').textContent = description;
+  $('project-description').title = description;
   renderHistory();
   renderSelectors();
   renderPreview();
@@ -159,20 +180,23 @@ function renderHistory() {
     const summary = el('p', r.summary || r.instruction || '（无说明）', 'rev-summary');
     summary.title = r.summary || r.instruction || '';
     card.append(top, summary);
-    if (r.error) card.append(el('p', r.error, 'rev-err'));
 
-    const foot = el('div', '', 'rev-foot');
-    const when = el('span', ago(r.createdAt));
-    when.title = new Date(r.createdAt).toLocaleString();
-    foot.append(when);
     const thumb = r.previewPaths?.three_quarter || r.previewPaths?.front;
     if (thumb) {
       const img = el('img', '', 'rev-thumb');
       img.src = thumb;
       img.alt = `${version(r.version)} 缩略图`;
       img.loading = 'lazy';
-      foot.append(img);
+      img.decoding = 'async';
+      card.classList.add('has-thumb');
+      card.append(img);
     }
+    if (r.error) card.append(el('p', r.error, 'rev-err'));
+
+    const foot = el('div', '', 'rev-foot');
+    const when = el('span', ago(r.createdAt));
+    when.title = new Date(r.createdAt).toLocaleString();
+    foot.append(when);
     const spacer = el('span', '', 'spacer');
     foot.append(spacer);
 
@@ -274,6 +298,14 @@ function renderPreview() {
 
   $('revision-detail').textContent = pair ? ''
     : r ? `${r.parentVersion ? `基于 ${version(r.parentVersion)} · ` : ''}${r.instruction || ''}` : '';
+
+  // File facts describe whatever version the stage is showing.
+  const facts = currentTarget();
+  $('fact-size').textContent = facts?.fileSize ? bytes(facts.fileSize) : '—';
+  const diskPath = facts?.diskPath || '';
+  $('fact-path').textContent = diskPath || '—';
+  $('fact-path').classList.toggle('is-empty', !diskPath);
+  $('fact-path').title = diskPath ? '点击复制路径' : '';
 
   renderDownloads(r, pair);
   renderStats();
@@ -583,14 +615,58 @@ async function deleteProject() {
 $('delete-project').onclick = deleteProject;
 
 $('refresh').onclick = refresh;
-$('share').onclick = async () => {
-  const url = `${location.origin}/?project=${encodeURIComponent(state.slug)}`;
+
+/* ── collapsible rails ─────────────────────────────────────────────────── */
+// Collapse state is a UI preference, not data: keep it local to the browser.
+const COLLAPSE_KEY = 'bw.rails';
+const collapsed = { left: false, right: false };
+try { Object.assign(collapsed, JSON.parse(localStorage.getItem(COLLAPSE_KEY) || '{}')); } catch { /* first run */ }
+
+function applyCollapse() {
+  const layout = $('layout');
+  layout.classList.toggle('is-left-collapsed', Boolean(collapsed.left));
+  layout.classList.toggle('is-right-collapsed', Boolean(collapsed.right));
+  const projects = $('collapse-projects');
+  projects.title = collapsed.left ? '展开项目栏' : '收起项目栏';
+  projects.setAttribute('aria-expanded', String(!collapsed.left));
+  $('collapse-side').setAttribute('aria-expanded', String(!collapsed.right));
+  try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(collapsed)); } catch { /* private mode */ }
+}
+
+$('collapse-projects').onclick = () => { collapsed.left = !collapsed.left; applyCollapse(); };
+$('collapse-side').onclick = () => { collapsed.right = true; applyCollapse(); };
+$('expand-side').onclick = () => { collapsed.right = false; applyCollapse(); };
+applyCollapse();
+
+/* ── compare panel ─────────────────────────────────────────────────────── */
+// Collapsed by default: the version list is what gets read every session, the
+// compare selectors only when you actually want a diff. Remember the choice.
+const COMPARE_KEY = 'bw.compareOpen';
+let compareOpen = false;
+try { compareOpen = JSON.parse(localStorage.getItem(COMPARE_KEY) || 'false'); } catch { /* first run */ }
+
+function applyCompareOpen() {
+  $('compare-panel').classList.toggle('is-open', compareOpen);
+  const button = $('toggle-compare');
+  button.setAttribute('aria-expanded', String(compareOpen));
+  button.title = compareOpen ? '收起版本对比' : '展开版本对比';
+  try { localStorage.setItem(COMPARE_KEY, JSON.stringify(compareOpen)); } catch { /* private mode */ }
+}
+
+$('toggle-compare').onclick = () => {
+  compareOpen = !compareOpen;
+  applyCompareOpen();
+  if (compareOpen) $('compare-a').focus();
+};
+applyCompareOpen();
+
+$('fact-path').onclick = async () => {
+  const path = $('fact-path').textContent;
+  if (!path || path === '—') return;
   try {
-    await navigator.clipboard.writeText(url);
-    message('链接已复制');
-  } catch {
-    message(url);
-  }
+    await navigator.clipboard.writeText(path);
+    message('路径已复制');
+  } catch { message(path); }
 };
 
 /* ── live updates ───────────────────────────────────────────────────────── */

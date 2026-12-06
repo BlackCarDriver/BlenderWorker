@@ -175,6 +175,20 @@ func TestFileWorkflow(t *testing.T) {
 	upload(1, []byte("bad"), true, 400)
 	upload(1, original, true, 200)
 	upload(1, original, true, 409)
+	// The rail needs a thumbnail and a version count; the info panel shows the
+	// GLB path on disk, which must be absolute and real.
+	var list []Project
+	decode(call("GET", "/api/projects", nil, "", 200), &list)
+	if len(list) != 1 || list[0].PreviewPath != "/models/example/1/three-quarter.png" || list[0].RevisionCount != 1 {
+		t.Fatalf("project thumbnail metadata missing: %+v", list)
+	}
+	decode(call("GET", revs+"/1", nil, "", 200), &rev)
+	if !strings.HasSuffix(rev.DiskPath, "model.glb") || !filepath.IsAbs(rev.DiskPath) {
+		t.Fatalf("revision disk path missing: %+v", rev)
+	}
+	if _, err := os.Stat(rev.DiskPath); err != nil {
+		t.Fatalf("disk path does not exist: %v", err)
+	}
 	decode(call("GET", revs, nil, "", 200), &[]Revision{})
 	decode(post(revs, `{"instruction":"Try a change"}`, 201), &rev)
 	if rev.Version != 2 || rev.ParentVersion != 1 {
