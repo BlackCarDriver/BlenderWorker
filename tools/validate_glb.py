@@ -128,7 +128,10 @@ def main() -> int:
                     help="fail when the GLB has materials but no embedded images")
     ap.add_argument("--max-extent", type=float, default=20.0,
                     help="largest allowed bounding-box edge in metres (default 20)")
-    ap.add_argument("--min-extent", type=float, default=0.5)
+    ap.add_argument("--min-extent", type=float, default=0.02,
+                    help="smallest allowed bounding-box edge in metres (default 0.02); "
+                         "catches empty or collapsed exports without rejecting real props "
+                         "such as a 0.1 m mug")
     ap.add_argument("--require-grounded", dest="grounded", action="store_true",
                     help="fail when the model floats above or sinks below y=0")
     ap.add_argument("--quiet", action="store_true")

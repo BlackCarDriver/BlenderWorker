@@ -269,8 +269,8 @@ HEAD_C = (0.0, 0.0, 0.272)
 HEAD_R = (0.125, 0.106, 0.104)
 SEAT_Z = 0.105
 CUP_C = (-0.032, -0.120, 0.152)
-# Modelled in figurine units (0.40 m tall); exported at display-statue scale so the
-# model also clears validate_glb.py's building-tuned --min-extent of 0.5 m.
+# Modelled in figurine units (0.40 m tall) and exported at 0.62 m, i.e. a large
+# shelf piece — the size is a presentation choice, not a technical limit.
 SCENE_SCALE = 1.55
 
 
