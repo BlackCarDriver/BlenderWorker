@@ -172,6 +172,18 @@
             <span id="revision-count" class="sub"></span>
           </div>
           <div class="panel-body">
+            <!-- 生成中的草稿：直接读 data/work/<slug>/，不是版本，不进历史 -->
+            <div id="draft" class="draft" hidden>
+              <img id="draft-thumb" class="draft-thumb" alt="草稿缩略图" />
+              <div class="draft-body">
+                <div class="draft-head">
+                  <span class="draft-tag">草稿</span>
+                  <span id="draft-stage" class="draft-stage"></span>
+                </div>
+                <div id="draft-meta" class="draft-meta"></div>
+              </div>
+              <button id="draft-view" class="ghost draft-view" type="button">查看</button>
+            </div>
             <div id="revisions" class="revision-list"></div>
             <div id="revisions-empty" class="empty-note">暂无版本。在 Pi 里 <code>begin</code> 一个版本。</div>
           </div>

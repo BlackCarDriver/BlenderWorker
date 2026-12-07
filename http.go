@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type app struct {
@@ -28,6 +29,7 @@ var keyRE = regexp.MustCompile(`^[0-9a-f]{24}$`)
 var files = map[string]string{
 	"model.glb": "model/gltf-binary", "model.blend": "application/octet-stream", "build.py": "text/plain; charset=utf-8", "build.log": "text/plain; charset=utf-8",
 	"front.png": "image/png", "side.png": "image/png", "three-quarter.png": "image/png", "back.png": "image/png",
+	"contact-sheet.png": "image/png",
 }
 
 func (a *app) routes() http.Handler {
@@ -51,6 +53,8 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/projects/{slug}", a.deleteProject)
 	mux.HandleFunc("DELETE /api/projects/{slug}/revisions/{version}", a.deleteRevision)
 	mux.HandleFunc("GET /models/{slug}/{version}/{name}", a.serveArtifact)
+	mux.HandleFunc("GET /api/projects/{slug}/draft", a.getDraft)
+	mux.HandleFunc("GET /draft/{slug}/{name}", a.serveDraft)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
 		if h, _, err := net.SplitHostPort(host); err == nil {
@@ -379,6 +383,110 @@ func (a *app) serveArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", kind)
 	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+	if name == "build.py" || name == "model.blend" || name == "build.log" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	}
+	http.ServeContent(w, r, name, info.ModTime(), file)
+}
+
+// draftInfo describes a build that is still running. It is read straight out of
+// data/work/<slug>/ — the scratch area the generator owns — so the workbench can
+// show the newest renders while a model is being made, instead of staying blank
+// until the commit at the very end.
+//
+// A draft is deliberately *not* a version: no revision record is written, it
+// never shows up in the history list, and deleting the work dir is always safe.
+type draftInfo struct {
+	Slug      string               `json:"slug"`
+	Exists    bool                 `json:"exists"`
+	UpdatedAt string               `json:"updatedAt,omitempty"`
+	Pending   int                  `json:"pending,omitempty"`
+	Stage     string               `json:"stage,omitempty"`
+	Note      string               `json:"note,omitempty"`
+	Files     map[string]draftFile `json:"files,omitempty"`
+}
+
+type draftFile struct {
+	Size  int64  `json:"size"`
+	MTime int64  `json:"mtime"`
+	URL   string `json:"url"`
+}
+
+func (a *app) draftDir(slug string) string { return filepath.Join(a.data, "work", slug) }
+
+func (a *app) getDraft(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	if !slugRE.MatchString(slug) {
+		http.NotFound(w, r)
+		return
+	}
+	dir := a.draftDir(slug)
+	info := draftInfo{Slug: slug, Files: map[string]draftFile{}}
+	var newest time.Time
+	for name := range files {
+		st, err := os.Stat(filepath.Join(dir, name))
+		if err != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		info.Files[name] = draftFile{
+			Size:  st.Size(),
+			MTime: st.ModTime().Unix(),
+			// mtime in the query keeps the browser from ever reusing a stale
+			// render while the generator rewrites the same path every few seconds
+			URL: fmt.Sprintf("/draft/%s/%s?v=%d", slug, name, st.ModTime().UnixNano()),
+		}
+		if st.ModTime().After(newest) {
+			newest = st.ModTime()
+		}
+	}
+	// progress.json is the generator's own narration ("烘焙 3/12"); optional,
+	// because a draft is still useful without it.
+	var progress struct {
+		Stage     string `json:"stage"`
+		Note      string `json:"note"`
+		UpdatedAt string `json:"updatedAt"`
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, "progress.json")); err == nil {
+		if json.Unmarshal(raw, &progress) == nil {
+			info.Stage, info.Note = progress.Stage, progress.Note
+		}
+	}
+	info.Exists = len(info.Files) > 0
+	if !newest.IsZero() {
+		info.UpdatedAt = newest.UTC().Format(time.RFC3339)
+	}
+	if revs, err := a.store.listRevisions(slug); err == nil {
+		for _, rev := range revs {
+			if rev.Status == "pending" {
+				info.Pending = rev.Version
+			}
+		}
+	}
+	reply(w, 200, info)
+}
+
+func (a *app) serveDraft(w http.ResponseWriter, r *http.Request) {
+	slug, name := r.PathValue("slug"), r.PathValue("name")
+	kind, ok := files[name]
+	if !ok || !slugRE.MatchString(slug) {
+		http.NotFound(w, r)
+		return
+	}
+	file, err := os.Open(filepath.Join(a.draftDir(slug), name))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", kind)
+	// the draft path is rewritten in place every few seconds: name in the query is
+	// the cache key, the response itself must never be cached
+	w.Header().Set("Cache-Control", "no-store")
 	if name == "build.py" || name == "model.blend" || name == "build.log" {
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
 	}

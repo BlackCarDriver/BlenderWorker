@@ -14,7 +14,7 @@
 - `tools/contact_sheet.py`：四视图拼版，视觉评审用。
 - `tools/clean_work.py`：列出/清理 `data/work/` 草稿。
 - `data/<artifact-key>/`：服务端保存的模型产物；不要提交 Git。
-- `data/work/<slug>/`：生成器与草稿产物，一次需求一个目录，可整目录删除；不要提交 Git。
+- `data/work/<slug>/`：生成器与草稿产物，一次需求一个目录，可整目录删除；不要提交 Git。工作台会以**只读**方式直接取这里最新的 `model.glb` / 四视图，作为「草稿」实时显示（不写、不算版本、不进历史）；可选写一个 `progress.json`（`{"stage","note"}`）告诉用户当前阶段。
 
 Pi 建模工作流（技能、记忆、规则）不在这里，在需求工作区 `../codex/建模/`；本仓库只管工具和存储。
 

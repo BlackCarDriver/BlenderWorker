@@ -17,7 +17,7 @@ const state = {
   projects: [], revisions: [], stats: {},
 };
 
-const version = (n) => `v${String(n).padStart(3, '0')}`;
+const version = (n) => (n ? `v${String(n).padStart(3, '0')}` : '草稿');
 const viewer = $('viewer');
 const other = $('viewer-b');
 const projectURL = (slug) => `/api/projects/${encodeURIComponent(slug)}`;
@@ -93,6 +93,7 @@ async function refresh() {
         ? latest()?.version : undefined;
       state.projects = projects;
       state.revisions = revisions;
+      await fetchDraft();
       const fresh = latest()?.version;
       // Pi finishes a revision while the page is open: say so instead of
       // silently swapping the model under the user.
@@ -205,6 +206,7 @@ function renderHistory() {
       actions.append(action('查看', () => {
         state.pinned = r.version;
         state.comparing = false;
+        state.draftMode = false;
         state.mode = 'model';
         render();
         $('viewer-title').focus();
@@ -255,7 +257,8 @@ function renderPreview() {
   const a = revision(state.a), b = revision(state.b);
   const pair = state.comparing && a?.glbPath && b?.glbPath && a.version !== b.version;
   const current = latest();
-  const r = state.pinned ? revision(state.pinned) : current;
+  // 草稿开着的时候，整个预览区直接指向 data/work 里的最新产物
+  const r = draftTarget() || (state.pinned ? revision(state.pinned) : current);
   const single = !pair && r?.status === 'ready';
   const showModel = state.mode === 'model' && (pair || single);
 
@@ -270,8 +273,8 @@ function renderPreview() {
   $('layout-mode').hidden = !pair;
   $('view-presets').hidden = !showModel;
   $('close-compare').hidden = !pair;
-  $('follow').hidden = Boolean(pair || !state.pinned);
-  $('restore').hidden = Boolean(pair || !single || r.version === current?.version);
+  $('follow').hidden = Boolean(pair || !state.pinned || state.draftMode);
+  $('restore').hidden = Boolean(pair || state.draftMode || !single || r.version === current?.version);
 
   if (activePair && !pair) {
     for (const node of [viewer, other]) {
@@ -298,6 +301,7 @@ function renderPreview() {
 
   $('revision-detail').textContent = pair ? ''
     : r ? `${r.parentVersion ? `基于 ${version(r.parentVersion)} · ` : ''}${r.instruction || ''}` : '';
+  renderDraft();
 
   // File facts describe whatever version the stage is showing.
   const facts = currentTarget();
@@ -659,6 +663,92 @@ $('toggle-compare').onclick = () => {
   if (compareOpen) $('compare-a').focus();
 };
 applyCompareOpen();
+
+/* ── draft 生成中的模型 ──────────────────────────────────────────────────── */
+// 直接读 data/work/<slug>/ 的实时产物。草稿不是版本：不写 revision、不进
+// 历史列表、整个 work 目录随时可删。它存在只是为了让「生成中」不再是黑盒。
+const DRAFT_POLL = 3000;
+const draftKey = (d) => (d ? `${d.files?.['model.glb']?.mtime || 0}:${d.stage || ''}` : '');
+
+async function fetchDraft() {
+  const slug = state.slug;
+  if (!slug) { state.draft = null; return; }
+  try {
+    const info = await api(`${projectURL(slug)}/draft`);
+    if (slug === state.slug) state.draft = info?.exists ? info : null;
+  } catch { /* 服务重启中：下一轮再试，不打断页面 */ }
+}
+
+// 轮询而不是 SSE：草稿是几秒一次的临时文件，3 秒一次的小 JSON 比让服务常年
+// 盯着 data/work 省事得多。标签页不可见时直接不跑。
+async function pollDraft() {
+  if (document.hidden || !state.slug) return;
+  const before = draftKey(state.draft);
+  await fetchDraft();
+  if (draftKey(state.draft) === before) return;
+  renderDraft();
+  if (state.draftMode) renderPreview();
+}
+
+function draftTarget() {
+  const glb = state.draftMode ? state.draft?.files?.['model.glb'] : null;
+  if (!glb) return null;
+  const d = state.draft;
+  return {
+    version: 0, status: 'ready', glbPath: glb.url, fileSize: glb.size,
+    createdAt: d.updatedAt, summary: '草稿（生成中）',
+    instruction: d.stage ? `草稿 · ${d.stage}` : '模型还在生成，显示草稿区最新产物',
+  };
+}
+
+function renderDraft() {
+  const d = state.draft;
+  if (state.draftMode && !d) state.draftMode = false;
+  $('draft').hidden = !d;
+  if (!d) return;
+  const thumb = d.files['three-quarter.png'] || d.files['front.png'];
+  const img = $('draft-thumb');
+  if (thumb) img.src = thumb.url; else img.removeAttribute('src');
+  // 没有 pending 版本、且草稿已经凉了几分钟：那是上一轮留下的，不是"正在生成"，
+  // 说成「上次草稿」比较诚实
+  const stale = !d.pending && d.updatedAt
+    && Date.now() - new Date(d.updatedAt).getTime() > 5 * 60 * 1000;
+  $('draft').classList.toggle('is-stale', stale);
+  $('draft-stage').textContent = d.stage || (stale ? '上次草稿' : '生成中');
+  $('draft-stage').title = d.note || d.stage || '';
+  const bits = [];
+  if (d.pending) bits.push(`对应 ${version(d.pending)}`);
+  if (d.note) bits.push(d.note);
+  const size = d.files['model.glb']?.size;
+  if (size) bits.push(bytes(size));
+  if (d.updatedAt) bits.push(`${ago(d.updatedAt)}更新`);
+  $('draft-meta').textContent = bits.filter(Boolean).join(' · ');
+  const btn = $('draft-view');
+  btn.textContent = state.draftMode ? '退出' : '查看';
+  btn.disabled = !d.files['model.glb'];
+  btn.classList.toggle('is-active', state.draftMode);
+}
+
+function setDraftMode(on) {
+  state.draftMode = Boolean(on) && Boolean(state.draft?.files?.['model.glb']);
+  state.comparing = false;
+  state.mode = 'model';
+  const url = new URL(location.href);
+  if (state.draftMode) url.searchParams.set('draft', '1'); else url.searchParams.delete('draft');
+  history.replaceState(null, '', url);
+  renderDraft();
+  renderPreview();
+  if (state.draftMode) $('viewer-title').focus();
+}
+
+$('draft-view').onclick = () => setDraftMode(!state.draftMode);
+
+// ?draft=1 可以直接落进草稿视图
+if (new URLSearchParams(location.search).get('draft') === '1') {
+  fetchDraft().then(() => { if (state.draft) setDraftMode(true); });
+}
+
+setInterval(pollDraft, DRAFT_POLL);
 
 $('fact-path').onclick = async () => {
   const path = $('fact-path').textContent;
