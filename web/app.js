@@ -703,9 +703,16 @@ function draftTarget() {
 
 function renderDraft() {
   const d = state.draft;
-  if (state.draftMode && !d) state.draftMode = false;
-  $('draft').hidden = !d;
-  if (!d) return;
+  // 草稿已经提交成版本了（没有 pending，且最新版本比草稿新）就收起来：
+  // 屏幕上同时出现「草稿」和一模一样的 v00N 只会让人以为有两份东西
+  // 注意用 updatedAt：createdAt 是 begin 的时间，草稿在这之后才写出来
+  const last = latest();
+  const committed = d && !d.pending && last
+    && Date.parse(last.updatedAt || last.createdAt) >= Date.parse(d.updatedAt);
+  const show = Boolean(d) && !committed;
+  if (state.draftMode && !show) state.draftMode = false;
+  $('draft').hidden = !show;
+  if (!show) return;
   const thumb = d.files['three-quarter.png'] || d.files['front.png'];
   const img = $('draft-thumb');
   if (thumb) img.src = thumb.url; else img.removeAttribute('src');
